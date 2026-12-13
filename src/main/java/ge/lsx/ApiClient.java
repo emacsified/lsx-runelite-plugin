@@ -129,7 +129,18 @@ public class ApiClient
 
 	static String pricesPath(boolean hardcore)
 	{
-		return hardcore ? "/api/plugin/prices?economy=hc" : "/api/plugin/prices";
+		return inMarket("/api/plugin/prices", hardcore);
+	}
+
+	/** A path for the market you're in: Hardcore worlds add economy=hc (their own prices, trades and slots). */
+	static String inMarket(String path, boolean hardcore)
+	{
+		return hardcore ? path + (path.contains("?") ? "&" : "?") + "economy=hc" : path;
+	}
+
+	String inMarket(String path)
+	{
+		return inMarket(path, hardcore);
 	}
 
 	HttpUrl url(String path)

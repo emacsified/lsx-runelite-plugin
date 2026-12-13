@@ -106,8 +106,9 @@ public class LsxPlugin extends Plugin
 	private volatile Map<Integer, LimitUse> limits = Collections.emptyMap();
 	private volatile boolean membersAccess;
 	/**
-	 * Logged in to a Hardcore world. Hardcore worlds have their own Grand Exchange, so prices switch to LSX's
-	 * Hardcore market, and nothing is logged: your LSX portfolio, slots, plans and alerts are main game only for now.
+	 * Logged in to a Hardcore world. Hardcore worlds have their own Grand Exchange, so everything switches to LSX's
+	 * Hardcore market: its prices (no GE tax), and your Hardcore trades, GE slots, plans and portfolio, kept apart
+	 * from the main game's.
 	 */
 	private volatile boolean hardcore;
 	private volatile boolean summaryLoaded;
@@ -183,7 +184,7 @@ public class LsxPlugin extends Plugin
 
 	Holding holding(int itemId)
 	{
-		return hardcore ? null : holdings.get(itemId);
+		return holdings.get(itemId);
 	}
 
 	boolean hardcore()
@@ -194,7 +195,7 @@ public class LsxPlugin extends Plugin
 	/** Your use of this item's buy limit, or null if no window is open (or it has already reset). */
 	LimitUse limitUse(int itemId)
 	{
-		LimitUse l = hardcore ? null : limits.get(itemId);
+		LimitUse l = limits.get(itemId);
 		return l != null && l.resetsAt > System.currentTimeMillis() / 1000 ? l : null;
 	}
 
@@ -240,18 +241,24 @@ public class LsxPlugin extends Plugin
 			return;
 		}
 		hardcore = hc;
-		prices = Collections.emptyMap();   // the other market's prices are wrong here; overlays wait for new ones
-		pendingOffers.clear();
+		// The other market's numbers are wrong here; overlays wait for this one's.
+		prices = Collections.emptyMap();
+		holdings = Collections.emptyMap();
+		limits = Collections.emptyMap();
 		warnedOffers.clear();
+		// Queued snapshots may mix both worlds' slots (the client replays slots around a hop), so start again from
+		// the slots as they are now. Nothing is lost: LSX works from each slot's running totals.
+		pendingOffers.clear();
 		refreshPrices();
 		refreshPanel();
+		queueAllOffers();
 		if (config.chatNotifications())
 		{
 			chatMessageManager.queue(QueuedMessage.builder()
 				.type(ChatMessageType.CONSOLE)
 				.runeLiteFormattedMessage("<col=e0b341>LSX</col>: " + (hc
-					? "Hardcore world: showing Hardcore GE prices (no GE tax). Trades here aren't logged to LSX yet."
-					: "Main game: showing main GE prices."))
+					? "Hardcore world: using Hardcore GE prices (no GE tax) and your Hardcore portfolio."
+					: "Main game: using main GE prices and your main portfolio."))
 				.build());
 		}
 	}
@@ -346,7 +353,7 @@ public class LsxPlugin extends Plugin
 	void planFlips(long cash)
 	{
 		LsxPanel p = panel;
-		if (p == null || !api.hasToken() || hardcore)
+		if (p == null || !api.hasToken())
 		{
 			return;
 		}
@@ -371,7 +378,7 @@ public class LsxPlugin extends Plugin
 			String path = "/api/plugin/plan?cash=" + cash + "&slots=" + free + "&hours=" + config.planHours()
 				+ "&members=" + members;
 			int freeSlots = free;
-			api.get(path,
+			api.get(api.inMarket(path),
 				plan -> SwingUtilities.invokeLater(() -> p.showPlan(plan, freeSlots, loggedIn)),
 				err -> SwingUtilities.invokeLater(() -> p.showPlanError(err)));
 		});
@@ -403,7 +410,7 @@ public class LsxPlugin extends Plugin
 	/** Offers are only ever looked at for reporting when the user switched it on and gave us their own token. */
 	private boolean reporting()
 	{
-		return config.reportOffers() && api.hasToken() && !hardcore;
+		return config.reportOffers() && api.hasToken();
 	}
 
 	private void queueAllOffers()
@@ -451,7 +458,7 @@ public class LsxPlugin extends Plugin
 		{
 			return; // keep them until we know which account they belong to
 		}
-		if (!api.configured() || !api.hasToken() || hardcore)
+		if (!api.configured() || !api.hasToken())
 		{
 			pendingOffers.clear();
 			return;
@@ -462,7 +469,7 @@ public class LsxPlugin extends Plugin
 		body.put("account_hash", Long.toString(hash));
 		body.put("account_name", accountName);
 		body.put("offers", batch);
-		api.post("/api/plugin/offers", body, this::onFills,
+		api.post(api.inMarket("/api/plugin/offers"), body, this::onFills,
 			err -> log.debug("LSX: offer report failed: {}", err));
 	}
 
@@ -552,9 +559,14 @@ public class LsxPlugin extends Plugin
 			SwingUtilities.invokeLater(() -> p.showSignedOut(api.webUrl(), hc));
 			return;
 		}
-		api.get("/api/plugin/summary",
+		boolean hcAsked = hardcore;
+		api.get(ApiClient.inMarket("/api/plugin/summary", hcAsked),
 			summary ->
 			{
+				if (hardcore != hcAsked)
+				{
+					return;   // changed worlds while this was loading; a fresh request is on its way
+				}
 				holdings = ApiClient.parseHoldings(summary);
 				limits = ApiClient.parseLimits(summary);
 				membersAccess = ApiClient.membersAccess(summary);

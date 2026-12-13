@@ -54,7 +54,7 @@ public class LsxPanelTest
 	}
 
 	@Test
-	public void hardcoreWorldsShowANoticeInsteadOfMainGameData()
+	public void hardcoreWorldsAreLabelled()
 	{
 		ApiClient api = new ApiClient(new okhttp3.OkHttpClient(), new Gson(), CONFIG, ApiClient.LSX_URL);
 		LsxPanel panel = new LsxPanel(new LsxPlugin(), api);
@@ -70,10 +70,10 @@ public class LsxPanelTest
 		slots.add(o);
 		s.add("slots", slots);
 
+		// On a Hardcore world the summary is the Hardcore market's (the plugin asks with economy=hc): label it.
 		panel.update(s, true);
 		String text = texts(panel);
-		assertTrue(text, text.contains("Hardcore world"));
-		assertTrue("main game slots hidden: " + text, !text.contains("Abyssal whip") && !text.contains("Plan flips"));
+		assertTrue(text, text.contains("Hardcore world") && text.contains("Abyssal whip"));
 
 		panel.update(s, false);
 		text = texts(panel);

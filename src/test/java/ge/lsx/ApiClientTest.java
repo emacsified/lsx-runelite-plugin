@@ -17,6 +17,8 @@ public class ApiClientTest
 	{
 		assertEquals("/api/plugin/prices", ApiClient.pricesPath(false));
 		assertEquals("/api/plugin/prices?economy=hc", ApiClient.pricesPath(true));
+		assertEquals("/api/plugin/plan?cash=1&economy=hc", ApiClient.inMarket("/api/plugin/plan?cash=1", true));
+		assertEquals("/api/plugin/offers", ApiClient.inMarket("/api/plugin/offers", false));
 		ApiClient api = new ApiClient(new okhttp3.OkHttpClient(), new Gson(), new LsxConfig()
 		{
 		}, ApiClient.LSX_URL);

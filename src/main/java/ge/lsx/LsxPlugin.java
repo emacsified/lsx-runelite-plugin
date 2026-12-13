@@ -56,7 +56,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class LsxPlugin extends Plugin
 {
-	static final String VERSION = "1.3.0";
+	static final String VERSION = "1.4.0";
 
 	// Raw ids rather than the deprecated Varbits/VarPlayer constants, to stay stable across API changes.
 	private static final int VARBIT_ACCOUNT_TYPE = 1777;
@@ -105,6 +105,11 @@ public class LsxPlugin extends Plugin
 	/** Buy limits you've used in the current 4-hour windows, from the panel summary. */
 	private volatile Map<Integer, LimitUse> limits = Collections.emptyMap();
 	private volatile boolean membersAccess;
+	/**
+	 * Logged in to a Hardcore world. Hardcore worlds have their own Grand Exchange, so prices switch to LSX's
+	 * Hardcore market, and nothing is logged: your LSX portfolio, slots, plans and alerts are main game only for now.
+	 */
+	private volatile boolean hardcore;
 	private volatile boolean summaryLoaded;
 	/** Slot -> the offer we last warned about, so each falling-behind offer is mentioned once. Client thread only. */
 	private final Map<Integer, String> warnedOffers = new HashMap<>();
@@ -147,6 +152,7 @@ public class LsxPlugin extends Plugin
 		{
 			if (client.getGameState() == GameState.LOGGED_IN)
 			{
+				checkWorld();
 				sessionPending = true;
 				queueAllOffers();
 			}
@@ -165,6 +171,8 @@ public class LsxPlugin extends Plugin
 		holdings = Collections.emptyMap();
 		limits = Collections.emptyMap();
 		summaryLoaded = false;
+		hardcore = false;
+		api.setHardcore(false);
 		panel = null;
 	}
 
@@ -175,13 +183,18 @@ public class LsxPlugin extends Plugin
 
 	Holding holding(int itemId)
 	{
-		return holdings.get(itemId);
+		return hardcore ? null : holdings.get(itemId);
+	}
+
+	boolean hardcore()
+	{
+		return hardcore;
 	}
 
 	/** Your use of this item's buy limit, or null if no window is open (or it has already reset). */
 	LimitUse limitUse(int itemId)
 	{
-		LimitUse l = limits.get(itemId);
+		LimitUse l = hardcore ? null : limits.get(itemId);
 		return l != null && l.resetsAt > System.currentTimeMillis() / 1000 ? l : null;
 	}
 
@@ -207,6 +220,7 @@ public class LsxPlugin extends Plugin
 	{
 		if (e.getGameState() == GameState.LOGGED_IN)
 		{
+			checkWorld();   // logging in and world hops both end here
 			sessionPending = true;
 		}
 		else if (e.getGameState() == GameState.LOGIN_SCREEN)
@@ -215,6 +229,36 @@ public class LsxPlugin extends Plugin
 			warnedOffers.clear();
 			accountName = null;
 		}
+	}
+
+	/** Client thread: switch markets if you've moved between a Hardcore world and the main game. */
+	private void checkWorld()
+	{
+		boolean hc = isHardcore(client.getWorldType());
+		if (!api.setHardcore(hc))
+		{
+			return;
+		}
+		hardcore = hc;
+		prices = Collections.emptyMap();   // the other market's prices are wrong here; overlays wait for new ones
+		pendingOffers.clear();
+		warnedOffers.clear();
+		refreshPrices();
+		refreshPanel();
+		if (config.chatNotifications())
+		{
+			chatMessageManager.queue(QueuedMessage.builder()
+				.type(ChatMessageType.CONSOLE)
+				.runeLiteFormattedMessage("<col=e0b341>LSX</col>: " + (hc
+					? "Hardcore world: showing Hardcore GE prices (no GE tax). Trades here aren't logged to LSX yet."
+					: "Main game: showing main GE prices."))
+				.build());
+		}
+	}
+
+	static boolean isHardcore(java.util.Set<WorldType> types)
+	{
+		return types != null && types.contains(WorldType.HARDCORE_MAIN);
 	}
 
 	@Subscribe
@@ -302,7 +346,7 @@ public class LsxPlugin extends Plugin
 	void planFlips(long cash)
 	{
 		LsxPanel p = panel;
-		if (p == null || !api.hasToken())
+		if (p == null || !api.hasToken() || hardcore)
 		{
 			return;
 		}
@@ -359,7 +403,7 @@ public class LsxPlugin extends Plugin
 	/** Offers are only ever looked at for reporting when the user switched it on and gave us their own token. */
 	private boolean reporting()
 	{
-		return config.reportOffers() && api.hasToken();
+		return config.reportOffers() && api.hasToken() && !hardcore;
 	}
 
 	private void queueAllOffers()
@@ -407,7 +451,7 @@ public class LsxPlugin extends Plugin
 		{
 			return; // keep them until we know which account they belong to
 		}
-		if (!api.configured() || !api.hasToken())
+		if (!api.configured() || !api.hasToken() || hardcore)
 		{
 			pendingOffers.clear();
 			return;
@@ -475,8 +519,13 @@ public class LsxPlugin extends Plugin
 		{
 			return;
 		}
+		boolean hc = api.hardcore();
 		api.fetchPrices(map ->
 		{
+			if (api.hardcore() != hc)
+			{
+				return;   // you changed worlds while this was loading; a fresh request is on its way
+			}
 			if (map != null)
 			{
 				prices = map;
@@ -499,7 +548,8 @@ public class LsxPlugin extends Plugin
 			holdings = Collections.emptyMap();
 			limits = Collections.emptyMap();
 			summaryLoaded = false;
-			SwingUtilities.invokeLater(() -> p.showSignedOut(api.webUrl()));
+			boolean hc = hardcore;
+			SwingUtilities.invokeLater(() -> p.showSignedOut(api.webUrl(), hc));
 			return;
 		}
 		api.get("/api/plugin/summary",
@@ -509,7 +559,8 @@ public class LsxPlugin extends Plugin
 				limits = ApiClient.parseLimits(summary);
 				membersAccess = ApiClient.membersAccess(summary);
 				summaryLoaded = true;
-				SwingUtilities.invokeLater(() -> p.update(summary));
+				boolean hc = hardcore;
+				SwingUtilities.invokeLater(() -> p.update(summary, hc));
 			},
 			err -> SwingUtilities.invokeLater(() -> p.showStatus(err, true)));
 	}

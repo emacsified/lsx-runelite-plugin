@@ -21,6 +21,10 @@ portfolio, GE slots and alerts in the sidebar.
   **Plan flips for (hours)**. Uses the same planner as the website, and plans count towards your track record.
 - **Sidebar:** your live GE slots, recently logged trades, today's most reliable flips and your latest LSX alerts. Click any row to open the item on lsx.ge.
 - **Trade logging** (opt-in): every GE fill is logged to your lsx.ge portfolio automatically, with profit after tax tracked for you.
+- **Hardcore worlds:** on a Hardcore world the plugin switches by itself to LSX's Hardcore prices (a separate
+  Grand Exchange with no GE tax) for the overlays, GE helper and offer warnings, and back again when you hop to
+  the main game. Your LSX portfolio, GE slots, plans and alerts are main game only for now, so trades on Hardcore
+  worlds aren't logged.
 
 All prices and calculations come from lsx.ge. The plugin only displays them.
 

@@ -46,6 +46,8 @@ public class ApiClient
 	private final HttpUrl base;
 
 	private volatile String pricesEtag;
+	/** On a Hardcore world: prices come from LSX's Hardcore market, a separate Grand Exchange with no GE tax. */
+	private volatile boolean hardcore;
 	private volatile String lastError;
 
 	@Inject
@@ -106,6 +108,28 @@ public class ApiClient
 	void resetPricesCache()
 	{
 		pricesEtag = null;
+	}
+
+	boolean hardcore()
+	{
+		return hardcore;
+	}
+
+	/** Switches between main game and Hardcore world prices. Returns true if it changed. */
+	boolean setHardcore(boolean hc)
+	{
+		if (hc == hardcore)
+		{
+			return false;
+		}
+		hardcore = hc;
+		pricesEtag = null;
+		return true;
+	}
+
+	static String pricesPath(boolean hardcore)
+	{
+		return hardcore ? "/api/plugin/prices?economy=hc" : "/api/plugin/prices";
 	}
 
 	HttpUrl url(String path)
@@ -209,7 +233,7 @@ public class ApiClient
 			onError.accept("LSX address is invalid");
 			return;
 		}
-		Request.Builder b = request("/api/plugin/prices").get();
+		Request.Builder b = request(pricesPath(hardcore)).get();
 		String etag = pricesEtag;
 		if (etag != null)
 		{

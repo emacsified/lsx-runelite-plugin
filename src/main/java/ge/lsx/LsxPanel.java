@@ -313,10 +313,27 @@ class LsxPanel extends PluginPanel
 		}
 	}
 
+	static final String HARDCORE_NOTE = "<b>Hardcore world.</b> Overlays, the GE helper and offer warnings use "
+		+ "Hardcore GE prices (a separate market with no GE tax). Your LSX portfolio, GE slots, plans and alerts are "
+		+ "main game only for now, so trades on this world aren't logged.";
+
 	void showSignedOut(String site)
 	{
-		webUrl = site;
+		showSignedOut(site, false);
+	}
+
+	void showSignedOut(String site, boolean hardcore)
+	{
+		webUrl = hardcore ? site.replaceAll("/+$", "") + "/hc" : site;
 		openWeb.setEnabled(true);
+		if (hardcore)
+		{
+			showStatus("Hardcore world: overlays use Hardcore GE prices (no GE tax).", false);
+			content.removeAll();
+			content.revalidate();
+			content.repaint();
+			return;
+		}
 		showStatus("Prices and overlays are on. To log trades and see your GE slots and alerts, sign in at "
 			+ site.replaceFirst("^https?://", "") + ", create a token under Account → API tokens, and paste it in the plugin settings.", false);
 		content.removeAll();
@@ -325,6 +342,11 @@ class LsxPanel extends PluginPanel
 	}
 
 	void update(JsonObject s)
+	{
+		update(s, false);
+	}
+
+	void update(JsonObject s, boolean hardcore)
 	{
 		JsonObject user = s.getAsJsonObject("user");
 		String who = user != null && user.has("display_name") ? user.get("display_name").getAsString() : "?";
@@ -335,6 +357,16 @@ class LsxPanel extends PluginPanel
 		openWeb.setEnabled(true);
 
 		content.removeAll();
+
+		if (hardcore)
+		{
+			// Everything below is main game data, so it isn't shown here.
+			webUrl = webUrl.replaceAll("/+$", "") + "/hc";
+			addNote(content, HARDCORE_NOTE);
+			content.revalidate();
+			content.repaint();
+			return;
+		}
 
 		content.add(planBox);
 

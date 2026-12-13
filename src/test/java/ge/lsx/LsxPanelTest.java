@@ -54,6 +54,33 @@ public class LsxPanelTest
 	}
 
 	@Test
+	public void hardcoreWorldsShowANoticeInsteadOfMainGameData()
+	{
+		ApiClient api = new ApiClient(new okhttp3.OkHttpClient(), new Gson(), CONFIG, ApiClient.LSX_URL);
+		LsxPanel panel = new LsxPanel(new LsxPlugin(), api);
+		JsonObject s = new JsonObject();
+		JsonObject user = new JsonObject();
+		user.addProperty("display_name", "Tester");
+		s.add("user", user);
+		JsonArray slots = new JsonArray();
+		JsonObject o = new JsonObject();
+		o.addProperty("item_id", 4151);
+		o.addProperty("name", "Abyssal whip");
+		o.addProperty("side", "buy");
+		slots.add(o);
+		s.add("slots", slots);
+
+		panel.update(s, true);
+		String text = texts(panel);
+		assertTrue(text, text.contains("Hardcore world"));
+		assertTrue("main game slots hidden: " + text, !text.contains("Abyssal whip") && !text.contains("Plan flips"));
+
+		panel.update(s, false);
+		text = texts(panel);
+		assertTrue(text, text.contains("Abyssal whip") && !text.contains("Hardcore world"));
+	}
+
+	@Test
 	public void showsAPlanAndFillsInKnownCoins()
 	{
 		ApiClient api = new ApiClient(new okhttp3.OkHttpClient(), new Gson(), CONFIG, ApiClient.LSX_URL);

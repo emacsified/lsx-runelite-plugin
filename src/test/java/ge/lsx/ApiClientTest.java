@@ -13,6 +13,24 @@ import org.junit.Test;
 public class ApiClientTest
 {
 	@Test
+	public void hardcoreWorldsUseTheHardcoreMarket()
+	{
+		assertEquals("/api/plugin/prices", ApiClient.pricesPath(false));
+		assertEquals("/api/plugin/prices?economy=hc", ApiClient.pricesPath(true));
+		ApiClient api = new ApiClient(new okhttp3.OkHttpClient(), new Gson(), new LsxConfig()
+		{
+		}, ApiClient.LSX_URL);
+		assertFalse(api.hardcore());
+		assertTrue(api.setHardcore(true));
+		assertFalse("no change the second time", api.setHardcore(true));
+		assertTrue(api.hardcore());
+		assertTrue(LsxPlugin.isHardcore(java.util.EnumSet.of(net.runelite.api.WorldType.HARDCORE_MAIN,
+			net.runelite.api.WorldType.MEMBERS)));
+		assertFalse(LsxPlugin.isHardcore(java.util.EnumSet.of(net.runelite.api.WorldType.MEMBERS)));
+		assertFalse(LsxPlugin.isHardcore(null));
+	}
+
+	@Test
 	public void parsesCompactPriceRows()
 	{
 		String json = "{\"fields\":[],\"items\":[[4151,630000,626887,-9487,-151,70,50,5522,72000,true],"

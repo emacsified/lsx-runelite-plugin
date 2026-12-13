@@ -20,6 +20,11 @@ portfolio, GE slots and alerts in the sidebar.
 
 All prices and calculations come from lsx.ge. The plugin only displays them.
 
+## Install
+
+It's on RuneLite's Plugin Hub: in RuneLite, click the wrench (Configuration), then **Plugin Hub**, search for
+**Lumbridge Stock Exchange** and click **Install**. Setup guide: [lsx.ge/runelite-plugin](https://lsx.ge/runelite-plugin).
+
 ## Setup
 
 Prices and overlays work as soon as the plugin is installed. On a private LSX server they need an API token.
@@ -72,17 +77,26 @@ never shown in the plugin settings.
 - **Batching:** the plugin batches changes once per game tick, and ignores the bogus "empty slot" events the client fires while logging in or hopping.
 - **Fill tracking on lsx.ge:** the server keeps the last snapshot of each slot and records only the newly filled quantity, at the average price of those fills. Replays never double-count.
 
-## Plugin Hub submission
+## Releasing an update
 
-Plugin Hub entry (`plugins/lumbridge-stock-exchange` in
-[runelite/plugin-hub](https://github.com/runelite/plugin-hub)):
+The plugin is live on the [Plugin Hub](https://runelite.net/plugin-hub/show/lumbridge-stock-exchange). Its entry is
+`plugins/lumbridge-stock-exchange` in [runelite/plugin-hub](https://github.com/runelite/plugin-hub):
 
 ```
 repository=https://github.com/emacsified/lsx-runelite-plugin.git
 commit=<full 40-character commit hash>
 authors=emacsified
-warning=This plugin submits your IP address and, if you enable trade reporting, your grand exchange offers and account name to a 3rd party website (lsx.ge) not controlled or verified by the RuneLite Developers.
+warning=This plugin submits your IP address to a 3rd party website (lsx.ge) not controlled or verified by the RuneLite Developers. If you add an LSX API token, it also submits your account name and type, and, if you enable trade reporting, your Grand Exchange offers.
 ```
+
+To ship a new version:
+
+1. Bump `version` in both `build.gradle` and `runelite-plugin.properties`, and run `./gradlew build`.
+2. Commit and push to `main` here.
+3. In the plugin-hub fork, set `commit=` to the new full hash and open a pull request to `runelite/plugin-hub`.
+   Players get it automatically once it's merged.
+
+The server only ever adds fields to the plugin API, so older plugin versions keep working after a site update.
 
 ## License
 

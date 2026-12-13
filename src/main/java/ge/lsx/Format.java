@@ -35,6 +35,36 @@ final class Format
 		return s + a;
 	}
 
+	/** Reads "5m", "500k", "1.2b", "2,500,000" or "2500000". Null if it isn't a positive amount. */
+	static Long parseGp(String text)
+	{
+		if (text == null)
+		{
+			return null;
+		}
+		String t = text.trim().toLowerCase(Locale.UK).replace(",", "").replace(" ", "").replace("gp", "");
+		if (t.isEmpty())
+		{
+			return null;
+		}
+		double mult = 1;
+		char last = t.charAt(t.length() - 1);
+		if (last == 'k' || last == 'm' || last == 'b')
+		{
+			mult = last == 'k' ? 1e3 : last == 'm' ? 1e6 : 1e9;
+			t = t.substring(0, t.length() - 1);
+		}
+		try
+		{
+			double v = Double.parseDouble(t) * mult;
+			return v >= 1 && v < 1e13 ? Math.round(v) : null;
+		}
+		catch (NumberFormatException e)
+		{
+			return null;
+		}
+	}
+
 	static String full(Long v)
 	{
 		return v == null ? "-" : FULL.format(v);

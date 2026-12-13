@@ -52,4 +52,56 @@ public class LsxPanelTest
 		int full = panel.getPreferredSize().height;
 		assertTrue("panel grew to " + full + "px (was " + empty + ")", full < 250);
 	}
+
+	@Test
+	public void showsAPlanAndFillsInKnownCoins()
+	{
+		ApiClient api = new ApiClient(new okhttp3.OkHttpClient(), new Gson(), CONFIG, ApiClient.LSX_URL);
+		LsxPanel panel = new LsxPanel(new LsxPlugin(), api);
+		panel.update(new JsonObject());   // signed in: the plan box is part of the panel
+		panel.setKnownCoins(12_500_000L, true);
+		assertTrue(texts(panel).contains("12.5m coins in your inventory and bank"));
+
+		JsonObject plan = new JsonObject();
+		JsonObject summary = new JsonObject();
+		summary.addProperty("likely_profit", 40_000);
+		summary.addProperty("expected_profit", 90_000);
+		summary.addProperty("buy_for_hours", 2.0);
+		summary.addProperty("hold_hours", 4);
+		plan.add("summary", summary);
+		JsonArray picks = new JsonArray();
+		JsonObject p = new JsonObject();
+		p.addProperty("item_id", 11230);
+		p.addProperty("name", "Dragon dart");
+		p.addProperty("buy_at", 190);
+		p.addProperty("sell_at", 200);
+		p.addProperty("total_qty", 9000);
+		p.addProperty("expected_profit", 90_000);
+		p.addProperty("fill_chance", 0.7);
+		picks.add(p);
+		plan.add("picks", picks);
+		panel.showPlan(plan, 3, true);
+		String t = texts(panel);
+		assertTrue(t, t.contains("Dragon dart"));
+		assertTrue(t, t.contains("Buy 9,000 at 190, sell at 200 · 70% fill chance"));
+		assertTrue(t, t.contains("3 free slots"));
+		assertTrue(t, t.contains("Stop buying after about 2 hours"));
+	}
+
+	private static String texts(java.awt.Container c)
+	{
+		StringBuilder b = new StringBuilder();
+		for (java.awt.Component k : c.getComponents())
+		{
+			if (k instanceof javax.swing.JLabel)
+			{
+				b.append(((javax.swing.JLabel) k).getText()).append('\n');
+			}
+			if (k instanceof java.awt.Container)
+			{
+				b.append(texts((java.awt.Container) k));
+			}
+		}
+		return b.toString();
+	}
 }

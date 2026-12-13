@@ -144,4 +144,17 @@ public class ApiClientTest
 		assertEquals("-2.1b", Format.gp(-2_100_000_000L));
 		assertEquals("1.5%", Format.pct(150));
 	}
+
+	@Test
+	public void parsesCashAmounts()
+	{
+		assertEquals(Long.valueOf(25_000_000L), Format.parseGp("25m"));
+		assertEquals(Long.valueOf(500_000L), Format.parseGp(" 500K "));
+		assertEquals(Long.valueOf(1_200_000_000L), Format.parseGp("1.2b"));
+		assertEquals(Long.valueOf(2_500_000L), Format.parseGp("2,500,000"));
+		assertEquals(Long.valueOf(1_250_000L), Format.parseGp(Format.gp(1_250_000L)));   // round-trips what we show
+		assertEquals(null, Format.parseGp("lots"));
+		assertEquals(null, Format.parseGp("0"));
+		assertEquals(null, Format.parseGp(""));
+	}
 }

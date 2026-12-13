@@ -15,6 +15,10 @@ portfolio, GE slots and alerts in the sidebar.
   - with an API token: how many you hold, your average cost and your **break-even list price** after tax and fees
   - with an API token: how much of the **buy limit** you have left in the current 4-hour window, and when it resets (from the buys LSX has logged)
 - **Offer warnings:** a chat message when one of your active offers falls behind the market (a buy below what sellers are taking, or a sell above what buyers are paying). The threshold is adjustable, and it works with or without trade logging.
+- **Flip plans in the sidebar** (with an API token): type an amount, or let the plugin fill in the coins it has
+  seen in your inventory and bank, click **Plan**, and LSX plans flips for the GE slots you have free right now:
+  what to buy, how many, at what price, what to sell at and the chance it fills. Set the time window under
+  **Plan flips for (hours)**. Uses the same planner as the website, and plans count towards your track record.
 - **Sidebar:** your live GE slots, recently logged trades, today's most reliable flips and your latest LSX alerts. Click any row to open the item on lsx.ge.
 - **Trade logging** (opt-in): every GE fill is logged to your lsx.ge portfolio automatically, with profit after tax tracked for you.
 
@@ -46,6 +50,7 @@ This plugin talks only to `https://lsx.ge`.
 |---|---|
 | Without a token | Only a request for the public price list, once a minute. Nothing about you or your account. Your IP address is visible to lsx.ge, as with any website. |
 | With an API token | When you log in: your account hash (RuneLite's anonymous per-account ID), in-game name, account type, whether you're on a members world, and the plugin version. Then requests for your sidebar data (slots, trades, alerts, what you hold for break-even prices, and buy limits used), authenticated with your token. |
+| When you click **Plan** | The amount of coins to plan with, how many GE slots are free, the hours setting and whether you're on a members world. Nothing is sent until you click. |
 | With a token and **Report GE trades** on | For each GE slot as it changes: item, buy or sell, offer price, quantity, quantity filled and gp spent. |
 
 Nothing else is collected, and nothing about you is sent until you paste in a token you created

@@ -136,4 +136,17 @@ public interface LsxConfig extends Config
 	{
 		return 2;
 	}
+
+	@Range(min = 1, max = 24)
+	@ConfigItem(
+		keyName = "planHours",
+		name = "Plan flips for (hours)",
+		description = "How long the sidebar's flip plans give you to buy and sell (the website's planner uses 4 hours by default)",
+		section = connection,
+		position = 4
+	)
+	default int planHours()
+	{
+		return 4;
+	}
 }

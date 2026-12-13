@@ -26,11 +26,14 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.WorldType;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.GrandExchangeOfferChanged;
+import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -53,7 +56,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class LsxPlugin extends Plugin
 {
-	static final String VERSION = "1.2.0";
+	static final String VERSION = "1.3.0";
 
 	// Raw ids rather than the deprecated Varbits/VarPlayer constants, to stay stable across API changes.
 	private static final int VARBIT_ACCOUNT_TYPE = 1777;
@@ -110,6 +113,14 @@ public class LsxPlugin extends Plugin
 	private final Map<Integer, Map<String, Object>> pendingOffers = new LinkedHashMap<>();
 	private boolean sessionPending;
 	private String accountName;
+
+	// Raw container and item ids, like the varbits above, to stay stable across API changes.
+	private static final int INVENTORY = 93;
+	private static final int BANK = 95;
+	private static final int COINS = 995;
+	/** Coins in your inventory, and in your bank as last seen (-1 until the bank has been opened). Client thread. */
+	private long inventoryCoins;
+	private long bankCoins = -1;
 
 	@Provides
 	LsxConfig provideConfig(ConfigManager configManager)
@@ -240,6 +251,86 @@ public class LsxPlugin extends Plugin
 			}
 		}
 		flushOffers();
+	}
+
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged e)
+	{
+		int id = e.getContainerId();
+		if (id != INVENTORY && id != BANK)
+		{
+			return;
+		}
+		long coins = coinsIn(e.getItemContainer());
+		if (id == INVENTORY)
+		{
+			inventoryCoins = coins;
+		}
+		else
+		{
+			bankCoins = coins;
+		}
+		long known = inventoryCoins + Math.max(0, bankCoins);
+		LsxPanel p = panel;
+		if (p != null)
+		{
+			boolean withBank = bankCoins >= 0;
+			SwingUtilities.invokeLater(() -> p.setKnownCoins(known, withBank));
+		}
+	}
+
+	private static long coinsIn(ItemContainer c)
+	{
+		long n = 0;
+		if (c != null)
+		{
+			for (Item it : c.getItems())
+			{
+				if (it.getId() == COINS)
+				{
+					n += it.getQuantity();
+				}
+			}
+		}
+		return n;
+	}
+
+	/**
+	 * Asks LSX for a flip plan for {@code cash} coins and the GE slots that are free right now. Only runs when the
+	 * user clicks Plan in the sidebar (with an API token); sends the amount, free slot count, hours and world type.
+	 */
+	void planFlips(long cash)
+	{
+		LsxPanel p = panel;
+		if (p == null || !api.hasToken())
+		{
+			return;
+		}
+		clientThread.invoke(() ->
+		{
+			boolean loggedIn = client.getGameState() == GameState.LOGGED_IN;
+			boolean members = !loggedIn || client.getWorldType().contains(WorldType.MEMBERS);
+			int free = members ? 8 : 3;
+			GrandExchangeOffer[] offers = loggedIn ? client.getGrandExchangeOffers() : null;
+			if (offers != null)
+			{
+				int usable = Math.min(offers.length, members ? 8 : 3);
+				free = 0;
+				for (int i = 0; i < usable; i++)
+				{
+					if (offers[i] == null || offers[i].getState() == GrandExchangeOfferState.EMPTY)
+					{
+						free++;
+					}
+				}
+			}
+			String path = "/api/plugin/plan?cash=" + cash + "&slots=" + free + "&hours=" + config.planHours()
+				+ "&members=" + members;
+			int freeSlots = free;
+			api.get(path,
+				plan -> SwingUtilities.invokeLater(() -> p.showPlan(plan, freeSlots, loggedIn)),
+				err -> SwingUtilities.invokeLater(() -> p.showPlanError(err)));
+		});
 	}
 
 	@Subscribe

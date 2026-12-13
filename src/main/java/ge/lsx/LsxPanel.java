@@ -18,7 +18,9 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import java.awt.Container;
 import javax.swing.JScrollPane;
+import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
@@ -29,8 +31,9 @@ import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.util.LinkBrowser;
 
 /**
- * Side panel: connection status, your live GE slots, recently logged trades, top flips and alerts.
- * Data comes from one /api/plugin/summary call per minute.
+ * Side panel: connection status, a flip planner for your coins and free GE slots, your live GE slots, recently
+ * logged trades, top flips and alerts. Data comes from one /api/plugin/summary call per minute; plans are made
+ * only when you click Plan.
  */
 class LsxPanel extends PluginPanel
 {
@@ -44,6 +47,16 @@ class LsxPanel extends PluginPanel
 	private final JPanel content = new JPanel();
 	private final JButton openWeb = new JButton("Open LSX");
 	private String webUrl;
+
+	// The flip planner box. Built once and kept across the once-a-minute refreshes.
+	private final JPanel planBox = new JPanel();
+	private final JPanel planResults = new JPanel();
+	private final JTextField cashField = new JTextField();
+	private final JLabel coinsHint = new JLabel();
+	private final JButton planButton = new JButton("Plan");
+	/** True once the user types their own amount; after that the coins we see don't overwrite it. */
+	private boolean cashEdited;
+	private boolean settingCash;
 
 	@Inject
 	LsxPanel(LsxPlugin plugin, ApiClient api)
@@ -97,7 +110,155 @@ class LsxPanel extends PluginPanel
 		scroll.getVerticalScrollBar().setUnitIncrement(16);
 		scroll.setPreferredSize(new Dimension(0, 0)); // take whatever height is left, never more
 		add(scroll, BorderLayout.CENTER);
+		buildPlanBox();
 		showStatus("Loading…", false);
+	}
+
+	private void buildPlanBox()
+	{
+		planBox.setLayout(new BoxLayout(planBox, BoxLayout.Y_AXIS));
+		planBox.setOpaque(false);
+		planBox.setAlignmentX(LEFT_ALIGNMENT);
+		planResults.setLayout(new BoxLayout(planResults, BoxLayout.Y_AXIS));
+		planResults.setOpaque(false);
+		planResults.setAlignmentX(LEFT_ALIGNMENT);
+
+		JPanel input = new JPanel(new BorderLayout(6, 0));
+		input.setOpaque(false);
+		input.setAlignmentX(LEFT_ALIGNMENT);
+		input.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+		cashField.setToolTipText("Coins to flip with, e.g. 25m or 500k");
+		cashField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener()
+		{
+			private void edited()
+			{
+				if (!settingCash)
+				{
+					cashEdited = true;
+				}
+			}
+
+			@Override
+			public void insertUpdate(javax.swing.event.DocumentEvent e)
+			{
+				edited();
+			}
+
+			@Override
+			public void removeUpdate(javax.swing.event.DocumentEvent e)
+			{
+				edited();
+			}
+
+			@Override
+			public void changedUpdate(javax.swing.event.DocumentEvent e)
+			{
+				edited();
+			}
+		});
+		cashField.addActionListener(e -> plan());
+		planButton.addActionListener(e -> plan());
+		input.add(cashField, BorderLayout.CENTER);
+		input.add(planButton, BorderLayout.EAST);
+
+		addHeading(planBox, "Plan flips");
+		planBox.add(input);
+		coinsHint.setFont(FontManager.getRunescapeSmallFont());
+		coinsHint.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		coinsHint.setAlignmentX(LEFT_ALIGNMENT);
+		coinsHint.setBorder(new EmptyBorder(3, 0, 3, 0));
+		coinsHint.setText(html("Type how much to flip with, or open your bank so the plugin can see your coins."));
+		planBox.add(coinsHint);
+		planBox.add(planResults);
+	}
+
+	private void plan()
+	{
+		Long cash = Format.parseGp(cashField.getText());
+		if (cash == null)
+		{
+			showPlanError("Enter an amount of coins, like 25m or 500k.");
+			return;
+		}
+		planButton.setEnabled(false);
+		planResults.removeAll();
+		addNote(planResults, "Planning…");
+		planResults.revalidate();
+		planResults.repaint();
+		plugin.planFlips(cash);
+	}
+
+	/** Coins the plugin has seen in your inventory (and bank, once opened). Fills the box unless you've typed. */
+	void setKnownCoins(long coins, boolean withBank)
+	{
+		coinsHint.setText(html("You have " + Format.gp(coins) + " coins in your inventory"
+			+ (withBank ? " and bank." : ". Open your bank to count it too.")));
+		if (!cashEdited && coins > 0)
+		{
+			settingCash = true;
+			cashField.setText(Format.gp(coins));
+			settingCash = false;
+		}
+	}
+
+	void showPlan(JsonObject plan, int freeSlots, boolean loggedIn)
+	{
+		planButton.setEnabled(true);
+		planResults.removeAll();
+		JsonObject s = plan.has("summary") && plan.get("summary").isJsonObject() ? plan.getAsJsonObject("summary") : new JsonObject();
+		JsonArray picks = plan.has("picks") && plan.get("picks").isJsonArray() ? plan.getAsJsonArray("picks") : new JsonArray();
+		if (plan.has("note") && !plan.get("note").isJsonNull())
+		{
+			addNote(planResults, plan.get("note").getAsString());
+		}
+		if (picks.size() == 0)
+		{
+			if (freeSlots > 0)
+			{
+				addNote(planResults, "Nothing worth flipping with that much right now. Try more coins or a longer time in the plugin settings.");
+			}
+		}
+		else
+		{
+			Long hold = num(s, "hold_hours");
+			Double buyFor = s.has("buy_for_hours") && !s.get("buy_for_hours").isJsonNull() ? s.get("buy_for_hours").getAsDouble() : null;
+			addNote(planResults, freeSlots + " free slot" + (freeSlots == 1 ? "" : "s") + (loggedIn ? "" : " (not logged in: assuming all)")
+				+ " · expect about +" + Format.gp(num(s, "likely_profit")) + " (up to +" + Format.gp(num(s, "expected_profit")) + ")");
+			for (JsonElement el : picks)
+			{
+				JsonObject f = el.getAsJsonObject();
+				addRow(planResults, str(f, "name"), "+" + Format.gp(num(f, "expected_profit")), UP, itemLink(f));
+				String chance = f.has("fill_chance") && !f.get("fill_chance").isJsonNull()
+					? " · " + Math.round(f.get("fill_chance").getAsDouble() * 100) + "% fill chance" : "";
+				addNote(planResults, "Buy " + Format.full(num(f, "total_qty")) + " at " + Format.full(num(f, "buy_at"))
+					+ ", sell at " + Format.full(num(f, "sell_at")) + chance);
+			}
+			if (buyFor != null && hold != null)
+			{
+				addNote(planResults, "Stop buying after about " + trimHours(buyFor) + ", then give sells up to "
+					+ hold + " hours. Plans count towards your LSX track record.");
+			}
+		}
+		planResults.revalidate();
+		planResults.repaint();
+	}
+
+	void showPlanError(String err)
+	{
+		planButton.setEnabled(true);
+		planResults.removeAll();
+		JLabel l = new JLabel(html(err));
+		l.setFont(FontManager.getRunescapeSmallFont());
+		l.setForeground(DOWN);
+		l.setAlignmentX(LEFT_ALIGNMENT);
+		planResults.add(l);
+		planResults.revalidate();
+		planResults.repaint();
+	}
+
+	private static String trimHours(double h)
+	{
+		return h < 1 ? Math.round(h * 60) + " minutes" : (h == Math.floor(h) ? String.valueOf((long) h) : String.valueOf(h)) + " hour" + (h == 1 ? "" : "s");
 	}
 
 	/** Scroll view that always fits the sidebar's width, so rows wrap instead of scrolling sideways. */
@@ -175,6 +336,8 @@ class LsxPanel extends PluginPanel
 
 		content.removeAll();
 
+		content.add(planBox);
+
 		section("Your GE slots");
 		JsonArray slots = s.getAsJsonArray("slots");
 		if (slots == null || slots.size() == 0)
@@ -249,26 +412,41 @@ class LsxPanel extends PluginPanel
 
 	private void section(String name)
 	{
-		content.add(Box.createRigidArea(new Dimension(0, 10)));
+		addHeading(content, name);
+	}
+
+	private static void addHeading(Container target, String name)
+	{
+		target.add(Box.createRigidArea(new Dimension(0, 10)));
 		JLabel l = new JLabel(name);
 		l.setFont(FontManager.getRunescapeBoldFont());
 		l.setForeground(Color.WHITE);
 		l.setAlignmentX(LEFT_ALIGNMENT);
-		content.add(l);
-		content.add(Box.createRigidArea(new Dimension(0, 4)));
+		target.add(l);
+		target.add(Box.createRigidArea(new Dimension(0, 4)));
 	}
 
 	private void note(String text)
+	{
+		addNote(content, text);
+	}
+
+	private static void addNote(Container target, String text)
 	{
 		JLabel l = new JLabel(html(text));
 		l.setFont(FontManager.getRunescapeSmallFont());
 		l.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		l.setAlignmentX(LEFT_ALIGNMENT);
 		l.setBorder(new EmptyBorder(2, 0, 2, 0));
-		content.add(l);
+		target.add(l);
 	}
 
 	private void row(String left, String right, Color rightColor, String link)
+	{
+		addRow(content, left, right, rightColor, link);
+	}
+
+	private static void addRow(Container target, String left, String right, Color rightColor, String link)
 	{
 		JPanel r = new JPanel(new BorderLayout(6, 0));
 		r.setBackground(ColorScheme.DARKER_GRAY_COLOR);
@@ -308,8 +486,8 @@ class LsxPanel extends PluginPanel
 				}
 			});
 		}
-		content.add(r);
-		content.add(Box.createRigidArea(new Dimension(0, 2)));
+		target.add(r);
+		target.add(Box.createRigidArea(new Dimension(0, 2)));
 	}
 
 	private static String str(JsonObject o, String k)

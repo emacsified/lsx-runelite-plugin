@@ -34,7 +34,7 @@ It's on RuneLite's Plugin Hub: in RuneLite, click the wrench (Configuration), th
 
 ## Setup
 
-Prices and overlays work as soon as the plugin is installed. On a private LSX server they need an API token.
+Prices and overlays work as soon as the plugin is installed, with no account needed.
 
 LSX accounts with free-to-play access see free-to-play items only, in the plugin as on the website.
 
@@ -59,52 +59,6 @@ This plugin talks only to `https://lsx.ge`.
 Nothing else is collected, and nothing about you is sent until you paste in a token you created
 yourself. Trade reporting is off until you switch it on. Revoke the token on lsx.ge at any time to cut
 the plugin off. The full privacy policy is at https://lsx.ge/privacy.
-
-## Development
-
-Requires Java 11.
-
-```bash
-./gradlew build          # compile and run tests
-./gradlew run            # launch RuneLite (developer mode) with the plugin loaded
-./gradlew run -PlsxApi=http://127.0.0.1:8077   # point the dev client at a local LSX server
-```
-
-The `-PlsxApi` override sets the JVM property `lsx.apiUrl`. It's for development only and is
-never shown in the plugin settings.
-
-**Jagex accounts in the dev client:**
-
-1. Add `--insecure-write-credentials` to RuneLite's client arguments in the Jagex Launcher.
-2. Launch RuneLite once from the Jagex Launcher. This writes `~/.runelite/credentials.properties`.
-3. `gradlew run` then picks those credentials up. Delete that file when you're done.
-
-### How trade logging works
-
-- **What RuneLite reports:** a `GrandExchangeOfferChanged` event with the slot's running totals (quantity filled so far and gp spent so far). It replays every slot when you log in or hop worlds.
-- **Batching:** the plugin batches changes once per game tick, and ignores the bogus "empty slot" events the client fires while logging in or hopping.
-- **Fill tracking on lsx.ge:** the server keeps the last snapshot of each slot and records only the newly filled quantity, at the average price of those fills. Replays never double-count.
-
-## Releasing an update
-
-The plugin is live on the [Plugin Hub](https://runelite.net/plugin-hub/show/lumbridge-stock-exchange). Its entry is
-`plugins/lumbridge-stock-exchange` in [runelite/plugin-hub](https://github.com/runelite/plugin-hub):
-
-```
-repository=https://github.com/emacsified/lsx-runelite-plugin.git
-commit=<full 40-character commit hash>
-authors=emacsified
-warning=This plugin submits your IP address to a 3rd party website (lsx.ge) not controlled or verified by the RuneLite Developers. If you add an LSX API token, it also submits your account name and type, and, if you enable trade reporting, your Grand Exchange offers.
-```
-
-To ship a new version:
-
-1. Bump `version` in both `build.gradle` and `runelite-plugin.properties`, and run `./gradlew build`.
-2. Commit and push to `main` here.
-3. In the plugin-hub fork, set `commit=` to the new full hash and open a pull request to `runelite/plugin-hub`.
-   Players get it automatically once it's merged.
-
-The server only ever adds fields to the plugin API, so older plugin versions keep working after a site update.
 
 ## License
 

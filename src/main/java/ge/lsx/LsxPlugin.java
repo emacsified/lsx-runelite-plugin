@@ -28,12 +28,16 @@ import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
 import net.runelite.api.Player;
 import net.runelite.api.WorldType;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.GrandExchangeOfferChanged;
 import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.MenuOpened;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -47,6 +51,7 @@ import net.runelite.client.task.Schedule;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.AsyncBufferedImage;
 
 @Slf4j
 @PluginDescriptor(
@@ -56,7 +61,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class LsxPlugin extends Plugin
 {
-	static final String VERSION = "1.4.0";
+	static final String VERSION = "1.5.0";
 
 	// Raw ids rather than the deprecated Varbits/VarPlayer constants, to stay stable across API changes.
 	private static final int VARBIT_ACCOUNT_TYPE = 1777;
@@ -124,6 +129,12 @@ public class LsxPlugin extends Plugin
 	private static final int INVENTORY = 93;
 	private static final int BANK = 95;
 	private static final int COINS = 995;
+	/** GE interface, the item in the offer being set up, and the worn equipment interface. */
+	private static final int GE_INTERFACE_GROUP = 465;
+	private static final int VARP_CURRENT_GE_ITEM = 1151;
+	private static final int EQUIPMENT_GROUP = 387;
+	/** The GE item last shown in the sidebar, or 0 when no offer is being set up. Client thread. */
+	private int followedItem;
 	/** Coins in your inventory, and in your bank as last seen (-1 until the bank has been opened). Client thread. */
 	private long inventoryCoins;
 	private long bankCoins = -1;
@@ -173,6 +184,7 @@ public class LsxPlugin extends Plugin
 		limits = Collections.emptyMap();
 		summaryLoaded = false;
 		hardcore = false;
+		followedItem = 0;
 		api.setHardcore(false);
 		panel = null;
 	}
@@ -251,6 +263,11 @@ public class LsxPlugin extends Plugin
 		pendingOffers.clear();
 		refreshPrices();
 		refreshPanel();
+		LsxPanel p = panel;
+		if (p != null)
+		{
+			SwingUtilities.invokeLater(p::marketChanged);
+		}
 		queueAllOffers();
 		if (config.chatNotifications())
 		{
@@ -302,6 +319,110 @@ public class LsxPlugin extends Plugin
 			}
 		}
 		flushOffers();
+		followGe();
+	}
+
+	// ------------------------------------------------------------------ item lookup
+
+	/** The item in the GE offer being set up, or 0 if there isn't one. Client thread. */
+	int offerItem()
+	{
+		Widget ge = client.getWidget(GE_INTERFACE_GROUP, 0);
+		return ge == null || ge.isHidden() ? 0 : Math.max(0, client.getVarpValue(VARP_CURRENT_GE_ITEM));
+	}
+
+	private void followGe()
+	{
+		int id = config.sidebarFollowsGe() ? offerItem() : 0;
+		if (id != followedItem)
+		{
+			followedItem = id;
+			if (id > 0)
+			{
+				showItem(id, false);
+			}
+		}
+	}
+
+	@Subscribe
+	public void onMenuOpened(MenuOpened e)
+	{
+		if (!config.checkPriceMenu())
+		{
+			return;
+		}
+		MenuEntry[] entries = e.getMenuEntries();
+		for (int i = entries.length - 1; i >= 0; i--)   // the top of the menu is the end of the array
+		{
+			int raw = itemOf(entries[i]);
+			if (raw <= 0)
+			{
+				continue;
+			}
+			int id = itemManager.canonicalize(raw);   // notes and bank placeholders are the item itself
+			if (price(id) == null)
+			{
+				continue;   // untradeable, or nobody trades it
+			}
+			client.getMenu().createMenuEntry(1)   // just above Cancel
+				.setOption("Check price")
+				.setTarget("<col=ff9040>" + itemManager.getItemComposition(id).getName() + "</col>")
+				.setType(MenuAction.RUNELITE)
+				.onClick(x -> showItem(id, true));
+			return;
+		}
+	}
+
+	/** The item a menu entry is about: in a container, worn, or on the ground. 0 or less if it isn't about one. */
+	static int itemOf(MenuEntry e)
+	{
+		switch (e.getType())
+		{
+			case GROUND_ITEM_FIRST_OPTION:
+			case GROUND_ITEM_SECOND_OPTION:
+			case GROUND_ITEM_THIRD_OPTION:
+			case GROUND_ITEM_FOURTH_OPTION:
+			case GROUND_ITEM_FIFTH_OPTION:
+			case EXAMINE_ITEM_GROUND:
+				return e.getIdentifier();
+			default:
+				break;
+		}
+		if (e.getItemId() > 0)
+		{
+			return e.getItemId();
+		}
+		Widget w = e.getWidget();
+		if (w == null)
+		{
+			return 0;
+		}
+		if (w.getItemId() <= 0 && w.getId() >>> 16 == EQUIPMENT_GROUP)
+		{
+			w = w.getChild(1);   // a worn slot keeps its item in a child
+		}
+		return w == null ? 0 : w.getItemId();
+	}
+
+	/** Client thread. {@code asked}: picked with Check price, so open the sidebar too. */
+	private void showItem(int itemId, boolean asked)
+	{
+		LsxPanel p = panel;
+		NavigationButton nav = navButton;
+		if (p == null)
+		{
+			return;
+		}
+		String name = itemManager.getItemComposition(itemId).getName();
+		AsyncBufferedImage icon = itemManager.getImage(itemId);
+		SwingUtilities.invokeLater(() ->
+		{
+			p.showItem(itemId, name, icon, asked);
+			if (asked)
+			{
+				clientToolbar.openPanel(nav);
+			}
+		});
 	}
 
 	@Subscribe
@@ -537,6 +658,11 @@ public class LsxPlugin extends Plugin
 			{
 				prices = map;
 				log.debug("LSX: loaded {} prices", map.size());
+			}
+			LsxPanel p = panel;
+			if (p != null)
+			{
+				SwingUtilities.invokeLater(p::pricesUpdated);
 			}
 			clientThread.invoke(this::checkOffers);
 		}, err -> log.debug("LSX: price refresh failed: {}", err));

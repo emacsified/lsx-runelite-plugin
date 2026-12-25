@@ -14,6 +14,11 @@ portfolio, GE slots and alerts in the sidebar.
   - a warning on 1–4gp spreads, where offers queue at the same price and fill slowly
   - with an API token: how many you hold, your average cost and your **break-even list price** after tax and fees
   - with an API token: how much of the **buy limit** you have left in the current 4-hour window, and when it resets (from the buys LSX has logged)
+- **Item lookup in the sidebar:** the GE helper's numbers for one item, with a price chart for the last day, week,
+  month or year. Move the mouse over the chart to read the prices at any point.
+  - It follows the item in the GE offer you're setting up (**Follow the GE**, on by default).
+  - Turn on **Right-click 'Check price'** in the plugin settings to look up any tradeable item in your inventory,
+    bank, equipment or on the ground.
 - **Offer warnings:** a chat message when one of your active offers falls behind the market (a buy below what sellers are taking, or a sell above what buyers are paying). The threshold is adjustable, and it works with or without trade logging.
 - **Flip plans in the sidebar** (with an API token): type an amount, or let the plugin fill in the coins it has
   seen in your inventory and bank, click **Plan**, and LSX plans flips for the GE slots you have free right now:
@@ -51,8 +56,9 @@ This plugin talks only to `https://lsx.ge`.
 
 | When | What is sent |
 |---|---|
-| Without a token | Only a request for the public price list, once a minute. Nothing about you or your account. Your IP address is visible to lsx.ge, as with any website. |
+| Without a token | A request for the public price list, once a minute, and any item charts you ask for (below). Nothing about you or your account. Your IP address is visible to lsx.ge, as with any website. |
 | With an API token | When you log in: your account hash (RuneLite's anonymous per-account ID), in-game name, account type, whether you're on a members world, and the plugin version. Then requests for your sidebar data (slots, trades, alerts, what you hold for break-even prices, and buy limits used), authenticated with your token. |
+| When an item's chart loads | The item, chart range and whether it's the Hardcore market. Never your token, so it isn't linked to your LSX account. Without a token this only happens when you choose **Check price** or click **Show price chart**; with one, charts also load for the item in your GE offer while the sidebar is open. |
 | When you click **Plan** | The amount of coins to plan with, how many GE slots are free, the hours setting and whether you're on a members world. Nothing is sent until you click. |
 | With a token and **Report GE trades** on | For each GE slot as it changes: item, buy or sell, offer price, quantity, quantity filled and gp spent. |
 

@@ -24,10 +24,12 @@ import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.util.AsyncBufferedImage;
 import net.runelite.client.util.LinkBrowser;
 
 /**
@@ -43,7 +45,11 @@ class LsxPanel extends PluginPanel
 
 	private final LsxPlugin plugin;
 	private final String defaultWebUrl;
-	private final JLabel status = new JLabel();
+	/** Room for text beside the scrollbar, so nothing runs past the edge of the sidebar. */
+	private static final int TEXT_WIDTH = PANEL_WIDTH - 20;
+	private final WrapLabel status = new WrapLabel("", ColorScheme.LIGHT_GRAY_COLOR, TEXT_WIDTH);
+	private final ItemCard itemCard;
+	private final JScrollPane scroll;
 	private final JPanel content = new JPanel();
 	private final JButton openWeb = new JButton("Open LSX");
 	private String webUrl;
@@ -52,7 +58,7 @@ class LsxPanel extends PluginPanel
 	private final JPanel planBox = new JPanel();
 	private final JPanel planResults = new JPanel();
 	private final JTextField cashField = new JTextField();
-	private final JLabel coinsHint = new JLabel();
+	private final WrapLabel coinsHint = new WrapLabel("", ColorScheme.LIGHT_GRAY_COLOR, TEXT_WIDTH);
 	private final JButton planButton = new JButton("Plan");
 	/** True once the user types their own amount; after that the coins we see don't overwrite it. */
 	private boolean cashEdited;
@@ -75,8 +81,6 @@ class LsxPanel extends PluginPanel
 		title.setFont(FontManager.getRunescapeBoldFont());
 		title.setForeground(GOLD);
 		header.add(title, BorderLayout.NORTH);
-		status.setFont(FontManager.getRunescapeSmallFont());
-		status.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		header.add(status, BorderLayout.CENTER);
 
 		JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
@@ -99,10 +103,16 @@ class LsxPanel extends PluginPanel
 		content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
 		content.setOpaque(false);
 		JPanel wrap = new ScrollableColumn();
-		wrap.add(content, BorderLayout.NORTH);
+		// The looked-up item sits above everything else and stays put when the rest refreshes each minute.
+		itemCard = new ItemCard(plugin, api, TEXT_WIDTH, () -> webUrl);
+		wrap.add(itemCard, BorderLayout.NORTH);
+		JPanel rest = new JPanel(new BorderLayout());
+		rest.setOpaque(false);
+		rest.add(content, BorderLayout.NORTH);
+		wrap.add(rest, BorderLayout.CENTER);
 		// The header stays put and everything below it scrolls. Without this the panel asks for its full
 		// content height and RuneLite grows the client window to fit it.
-		JScrollPane scroll = new JScrollPane(wrap, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+		scroll = new JScrollPane(wrap, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
 			ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 		scroll.setBorder(new EmptyBorder(6, 0, 0, 0));
 		scroll.setOpaque(false);
@@ -112,6 +122,38 @@ class LsxPanel extends PluginPanel
 		add(scroll, BorderLayout.CENTER);
 		buildPlanBox();
 		showStatus("Loading…", false);
+	}
+
+	/** Puts an item's prices and chart at the top of the sidebar. */
+	void showItem(int itemId, String name, AsyncBufferedImage icon, boolean asked)
+	{
+		itemCard.show(itemId, name, icon, asked);
+		if (asked)
+		{
+			SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(0));
+		}
+	}
+
+	void pricesUpdated()
+	{
+		itemCard.pricesUpdated();
+	}
+
+	void marketChanged()
+	{
+		itemCard.marketChanged();
+	}
+
+	@Override
+	public void onActivate()
+	{
+		itemCard.setActive(true);
+	}
+
+	@Override
+	public void onDeactivate()
+	{
+		itemCard.setActive(false);
 	}
 
 	private void buildPlanBox()
@@ -163,11 +205,8 @@ class LsxPanel extends PluginPanel
 
 		addHeading(planBox, "Plan flips");
 		planBox.add(input);
-		coinsHint.setFont(FontManager.getRunescapeSmallFont());
-		coinsHint.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		coinsHint.setAlignmentX(LEFT_ALIGNMENT);
 		coinsHint.setBorder(new EmptyBorder(3, 0, 3, 0));
-		coinsHint.setText(html("Type how much to flip with, or open your bank so the plugin can see your coins."));
+		coinsHint.setPlainText("Type how much to flip with, or open your bank so the plugin can see your coins.");
 		planBox.add(coinsHint);
 		planBox.add(planResults);
 	}
@@ -191,8 +230,8 @@ class LsxPanel extends PluginPanel
 	/** Coins the plugin has seen in your inventory (and bank, once opened). Fills the box unless you've typed. */
 	void setKnownCoins(long coins, boolean withBank)
 	{
-		coinsHint.setText(html("You have " + Format.gp(coins) + " coins in your inventory"
-			+ (withBank ? " and bank." : ". Open your bank to count it too.")));
+		coinsHint.setPlainText("You have " + Format.gp(coins) + " coins in your inventory"
+			+ (withBank ? " and bank." : ". Open your bank to count it too."));
 		if (!cashEdited && coins > 0)
 		{
 			settingCash = true;
@@ -247,11 +286,7 @@ class LsxPanel extends PluginPanel
 	{
 		planButton.setEnabled(true);
 		planResults.removeAll();
-		JLabel l = new JLabel(html(err));
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(DOWN);
-		l.setAlignmentX(LEFT_ALIGNMENT);
-		planResults.add(l);
+		planResults.add(new WrapLabel(err, DOWN, TEXT_WIDTH));
 		planResults.revalidate();
 		planResults.repaint();
 	}
@@ -303,7 +338,7 @@ class LsxPanel extends PluginPanel
 
 	void showStatus(String text, boolean error)
 	{
-		status.setText(html(text));
+		status.setPlainText(text);
 		status.setForeground(error ? DOWN : ColorScheme.LIGHT_GRAY_COLOR);
 		if (error)
 		{
@@ -313,7 +348,7 @@ class LsxPanel extends PluginPanel
 		}
 	}
 
-	static final String HARDCORE_NOTE = "<b>Hardcore world.</b> Prices, slots, trades and plans below are your "
+	static final String HARDCORE_NOTE = "Hardcore world. Prices, slots, trades and plans below are your "
 		+ "Hardcore market: a separate Grand Exchange with no GE tax, kept apart from the main game.";
 
 	void showSignedOut(String site)
@@ -368,7 +403,7 @@ class LsxPanel extends PluginPanel
 			{
 				JsonObject o = el.getAsJsonObject();
 				boolean buy = "buy".equals(str(o, "side"));
-				String right = num(o, "filled_qty") + "/" + num(o, "total_qty") + " @ " + Format.gp(num(o, "price"));
+				String right = Format.gp(num(o, "filled_qty")) + "/" + Format.gp(num(o, "total_qty")) + " @ " + Format.gp(num(o, "price"));
 				row((buy ? "Buy " : "Sell ") + str(o, "name"), right, buy ? UP : GOLD, itemLink(o));
 			}
 		}
@@ -451,10 +486,7 @@ class LsxPanel extends PluginPanel
 
 	private static void addNote(Container target, String text)
 	{
-		JLabel l = new JLabel(html(text));
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		l.setAlignmentX(LEFT_ALIGNMENT);
+		JLabel l = new WrapLabel(text, ColorScheme.LIGHT_GRAY_COLOR, TEXT_WIDTH);
 		l.setBorder(new EmptyBorder(2, 0, 2, 0));
 		target.add(l);
 	}
@@ -482,7 +514,7 @@ class LsxPanel extends PluginPanel
 		if (link != null)
 		{
 			r.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-			r.setToolTipText("Open on LSX");
+			r.setToolTipText(left + ": open on LSX");   // long names are cut short in the row
 			r.addMouseListener(new MouseAdapter()
 			{
 				@Override
@@ -516,11 +548,5 @@ class LsxPanel extends PluginPanel
 	private static Long num(JsonObject o, String k)
 	{
 		return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsLong() : null;
-	}
-
-	private static String html(String text)
-	{
-		String safe = text == null ? "" : text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-		return "<html><body style='width:190px'>" + safe + "</body></html>";
 	}
 }

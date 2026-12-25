@@ -181,6 +181,26 @@ public class ApiClient
 		enqueue(request(path).post(rb).build(), onOk, onError);
 	}
 
+	/**
+	 * An item's price history for the sidebar chart. Deliberately sent without the API token, so looking an item up
+	 * isn't tied to anyone's account; price history is public.
+	 */
+	void fetchChart(int itemId, String range, Consumer<PriceHistory> onOk, Consumer<String> onError)
+	{
+		if (!configured())
+		{
+			onError.accept("LSX address is invalid");
+			return;
+		}
+		enqueue(chartRequest(itemId, range), root -> onOk.accept(PriceHistory.parse(root)), onError);
+	}
+
+	Request chartRequest(int itemId, String range)
+	{
+		return new Request.Builder().url(url(inMarket("/api/items/" + itemId + "/chart?range=" + range)))
+			.header("Accept", "application/json").get().build();
+	}
+
 	private void enqueue(Request req, Consumer<JsonObject> onOk, Consumer<String> onError)
 	{
 		http.newCall(req).enqueue(new Callback()

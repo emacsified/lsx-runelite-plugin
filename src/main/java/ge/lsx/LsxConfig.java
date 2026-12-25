@@ -26,6 +26,37 @@ public interface LsxConfig extends Config
 	)
 	String overlays = "overlays";
 
+	@ConfigSection(
+		name = "Item lookup",
+		description = "Prices and a chart for one item, in the sidebar",
+		position = 2
+	)
+	String lookup = "lookup";
+
+	@ConfigItem(
+		keyName = "checkPriceMenu",
+		name = "Right-click 'Check price'",
+		description = "Add 'Check price' to the right-click menu of tradeable items. It opens the sidebar with the item's prices and a chart. Choosing it asks lsx.ge for that item's price history.",
+		section = lookup,
+		position = 0
+	)
+	default boolean checkPriceMenu()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "sidebarFollowsGe",
+		name = "Follow the GE",
+		description = "While you set up a GE offer, show that item in the sidebar too. With an API token its chart loads by itself; without one, nothing about the item is sent until you click 'Show price chart'.",
+		section = lookup,
+		position = 1
+	)
+	default boolean sidebarFollowsGe()
+	{
+		return true;
+	}
+
 	@ConfigItem(
 		keyName = "apiToken",
 		name = "API token",
